@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.taatzone.shutdownreport",
+  "name": "Shutdown Report",
+  "version": "1.0.0",
+  "author": "taatzone",
+  "license": "MIT",
+  "description": "Stays out of the bar until a shutdown is held up: names each program that made it wait, how long, and what had to be force-closed. Also notices when the machine never shut down at all.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Shutdown Report",
+    "description": "Stays out of the bar until a shutdown is held up: names each program that made it wait, how long, and what had to be force-closed. Also notices when the machine never shut down at all.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
