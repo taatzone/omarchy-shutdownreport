@@ -13,7 +13,9 @@
 // had stopped cost nothing and aren't counted.
 
 var BOOTS = 10              // past boots read
-var MAX_INPUT = 8000000     // characters of command output accepted
+var BOOT_LINES = 1500       // newest matching lines asked for, per boot
+var MAX_BOOT = 400000       // bytes kept from the end of each boot, before the shell sees them
+var MAX_INPUT = 4100000     // bytes of the whole scan, cut before the shell buffers it
 var MAX_LINE = 65536
 var MAX_NAME = 96
 var SLOW = 30000            // a shutdown this long (ms) is slow even with no culprit named
@@ -23,6 +25,22 @@ var SECTION = "--8<--"
 // What journalctl is asked to match (`-g`) in each past boot.
 var PATTERN = "System is (rebooting|powering down|powering off|halting)|^Stopping |^Stopped |" +
   "Deactivated successfully|timed out|with signal SIGKILL|Failed with result|Main process exited|^Unmount|Reached target"
+
+// The scan: the end of each past boot, newest first, one SECTION after each.
+// $1 is PATTERN. Only lines written by trusted senders are read, matched on
+// fields journald sets itself, so other programs can't add lines that look
+// like a shutdown: systemd (PID 1), systemd-logind, and this user's own
+// systemd manager (the init.scope of user@UID.service). Each boot is cut to
+// its last MAX_BOOT bytes (the shutdown is at the end) and the whole output
+// to MAX_INPUT bytes, by tail and head, so the shell never buffers more.
+var SCAN =
+  "u=$(id -u); i=1; " +
+  "while [ $i -le " + BOOTS + " ]; do " +
+  "journalctl -b -$i -q --no-pager -o json --output-fields=MESSAGE,UNIT,USER_UNIT -n " + BOOT_LINES + " -g \"$1\" " +
+  "_PID=1 + _SYSTEMD_UNIT=systemd-logind.service + " +
+  "_UID=\"$u\" _SYSTEMD_UNIT=\"user@$u.service\" _SYSTEMD_USER_UNIT=init.scope 2>/dev/null | tail -c " + MAX_BOOT + "; " +
+  "printf '\\n%s\\n' '" + SECTION + "'; i=$((i + 1)); " +
+  "done | head -c " + MAX_INPUT
 
 var START = /^System is (rebooting|powering down|powering off|halting)\.?$/
 var FALLBACK_START = /^Stopped target (Graphical Interface|Multi-User System)\.$/

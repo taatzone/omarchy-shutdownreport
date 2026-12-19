@@ -129,15 +129,12 @@ BarWidget {
     }
   }
 
-  // The end of each of the last 10 boots: the last 3000 matching lines of
-  // each, newest boot first. The pattern is passed as $1.
+  // The end of each of the last 10 boots, from trusted senders only, cut
+  // to a fixed size before it reaches the shell: see SCAN in Model.js.
+  // The pattern is passed as $1.
   Process {
     id: scanProcess
-    command: ["timeout", "-k", "1", "30", "sh", "-c",
-      "i=1; while [ $i -le " + Model.BOOTS + " ]; do " +
-      "journalctl -b -$i -q --no-pager -o json --output-fields=MESSAGE,UNIT,USER_UNIT -n 3000 -g \"$1\" 2>/dev/null; " +
-      "printf '\\n%s\\n' '" + Model.SECTION + "'; i=$((i + 1)); done",
-      "sh", Model.PATTERN]
+    command: ["timeout", "-k", "1", "30", "sh", "-c", Model.SCAN, "sh", Model.PATTERN]
     stdout: StdioCollector {
       onStreamFinished: {
         root.shutdowns = Model.parseShutdowns(text)

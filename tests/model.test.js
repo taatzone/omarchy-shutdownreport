@@ -1,10 +1,12 @@
 // Run with: node tests/model.test.js
 const fs = require("fs")
+const os = require("os")
+const { execFileSync } = require("child_process")
 const path = require("path")
 const assert = require("assert")
 
 const source = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8").replace(/^\.pragma library\s*/, "")
-const M = new Function(source + "\nreturn { clean, appName, kindOf, keyOf, parseBoot, shutdown, parseShutdowns, alert, acknowledge, parseSeen, seenJson, parseTimeout, splitStatus, seconds, PATTERN, SECTION, SLOW, BOOTS }")()
+const M = new Function(source + "\nreturn { clean, appName, kindOf, keyOf, parseBoot, shutdown, parseShutdowns, alert, acknowledge, parseSeen, seenJson, parseTimeout, splitStatus, seconds, PATTERN, SECTION, SLOW, BOOTS, SCAN, MAX_BOOT, MAX_INPUT }")()
 
 let passed = 0
 function test(name, fn) {
@@ -220,6 +222,50 @@ test("junk input gives nothing and never throws", () => {
   for (const t of ["", "nope", "{", boots("", ""), "x".repeat(9000000), JSON.stringify({ MESSAGE: "System is rebooting." })])
     assert.deepStrictEqual(M.parseShutdowns(t), [], t.slice(0, 20))
   assert.deepStrictEqual(M.alert([], null), { show: false, shutdown: null, fresh: [] })
+})
+
+// SCAN run by sh against a stand-in journalctl, which logs its arguments and
+// prints `lines` JSON lines of `size` bytes for every boot.
+function runScan(lines, size) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shutdownreport-"))
+  const log = path.join(dir, "args")
+  const pad = "x".repeat(Math.max(0, size - 120))
+  fs.writeFileSync(path.join(dir, "journalctl"),
+    "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + JSON.stringify(log) + "\n" +
+    "n=0; while [ $n -lt " + lines + " ]; do printf '{\"MESSAGE\":\"Stopping %s.%s\",\"__MONOTONIC_TIMESTAMP\":\"1\",\"__REALTIME_TIMESTAMP\":\"1\"}\\n' $n " + JSON.stringify(pad) + "; n=$((n + 1)); done\n",
+    { mode: 0o755 })
+  try {
+    const out = execFileSync("sh", ["-c", M.SCAN, "sh", M.PATTERN],
+      { env: { PATH: dir + ":" + process.env.PATH }, maxBuffer: 64 * 1024 * 1024 }).toString()
+    return { out, args: fs.readFileSync(log, "utf8").trim().split("\n") }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+test("the scan reads only systemd, logind and this user's systemd", () => {
+  const { args } = runScan(1, 200)
+  assert.strictEqual(args.length, M.BOOTS)
+  const uid = String(os.userInfo().uid)
+  args.forEach((a, i) => {
+    assert.ok(a.startsWith("-b -" + (i + 1) + " "), a)
+    assert.ok(a.includes(" -g " + M.PATTERN + " "), a)
+    assert.ok(a.endsWith(" _PID=1 + _SYSTEMD_UNIT=systemd-logind.service + _UID=" + uid +
+      " _SYSTEMD_UNIT=user@" + uid + ".service _SYSTEMD_USER_UNIT=init.scope"), a)
+  })
+})
+
+test("the scan is cut to size before the shell sees it, keeping each boot's end", () => {
+  // 3000 lines of 1000 bytes a boot: 3 MB each, 30 MB in all
+  const { out } = runScan(3000, 1000)
+  assert.ok(Buffer.byteLength(out) <= M.MAX_INPUT, "whole scan " + Buffer.byteLength(out))
+  const parts = out.split("\n" + M.SECTION + "\n")
+  for (const p of parts.slice(0, -1)) {
+    assert.ok(Buffer.byteLength(p) <= M.MAX_BOOT + 1, "one boot " + Buffer.byteLength(p))
+    assert.ok(p.includes("Stopping 2999."), "the end of the boot is kept")
+    assert.ok(!p.includes("Stopping 0."), "the start of the boot is dropped")
+  }
+  assert.ok(parts.length >= M.BOOTS, "every boot has its section")
+  // the line cut in half by tail is skipped, and nothing throws
+  assert.doesNotThrow(() => M.parseShutdowns(out))
 })
 
 test("the seen file reads back, and rejects junk", () => {

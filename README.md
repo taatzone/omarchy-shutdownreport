@@ -40,10 +40,10 @@ omarchy-shell io.github.taatzone.shutdownreport gotIt
 
 Nothing leaves your machine. When the shell starts and when the card opens, it runs fixed commands with no user input in them:
 
-- `journalctl -b -N -o json -n 3000 -g <pattern>` for each of the last 10 boots (`-b -1` to `-b -10`), to read the end of each. They're stopped after 30 seconds in all; on the machine it was written on they take under a second.
+- `journalctl -b -N -o json -n 1500 -g <pattern>` for each of the last 10 boots (`-b -1` to `-b -10`), to read the end of each. It only reads lines written by systemd itself, systemd-logind and your own user's systemd, matched on fields the journal sets itself, so another program can't fake a shutdown line. Each boot is cut to its last 400 KB and the whole scan to 4.1 MB before the shell reads it. They're stopped after 30 seconds in all; on the machine it was written on they take under a second and about 1 MB.
 - A short `sh` script that reads the Got it file and systemd's stop timeouts (`systemctl show -p DefaultTimeoutStopUSec`, and the same with `--user`). It's stopped after 8 seconds.
 
-The pattern is `PATTERN` in [Model.js](Model.js).
+The pattern is `PATTERN` and the scan is `SCAN`, both in [Model.js](Model.js).
 
 The one file it writes is `~/.local/state/io.github.taatzone.shutdownreport/seen.json` (under `$XDG_STATE_HOME` if you set it). It holds the last boot you pressed Got it on and the names of the programs you've seen hold a shutdown up.
 
@@ -63,7 +63,7 @@ A past boot with no shutdown in the log ended without one. Only the newest is ca
 node tests/model.test.js
 ```
 
-The tests include the ends of six real boots of a Dell Inspiron 7347 running Omarchy, one with a wall clock that jumped during boot. Five of its six shutdowns waited on a SearXNG container. The rest are made-up shutdowns: a 90-second wait, a crash, a rotated log, markup in a program's name and a junk state file.
+The tests include the ends of six real boots of a Dell Inspiron 7347 running Omarchy, one with a wall clock that jumped during boot. Five of its six shutdowns waited on a SearXNG container. The rest are made-up shutdowns: a 90-second wait, a crash, a rotated log, markup in a program's name and a junk state file. The scan itself is run against a stand-in `journalctl` to check what it asks for and that it's cut to size.
 
 ## Remove
 
